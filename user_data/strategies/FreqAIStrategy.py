@@ -1,5 +1,5 @@
 """
-Example FreqAI strategy driving the LSTMRegressor.
+Shared example strategy driving either the LSTMRegressor or the TCNRegressor.
 
 The prediction (`&-s_target`) is a volatility-normalised forward-return score in
 [-1, 1]. Entries fire when the prediction clears a dynamic threshold derived from
@@ -41,7 +41,7 @@ def _rolling_zscore(series: pd.Series, window: int) -> pd.Series:
     return ((series - mean) / std.replace(0, np.nan)).clip(-3, 3).fillna(0.0)
 
 
-class LSTMStrategy(IStrategy):
+class FreqAIStrategy(IStrategy):
     """LSTM-driven long/short strategy for the 1h timeframe."""
 
     INTERFACE_VERSION = 3
@@ -193,10 +193,25 @@ class LSTMStrategy(IStrategy):
                 future_change[mask] = close.shift(-k)[mask] - close[mask]
 
         trend_strength = future_change.rolling(window, min_periods=window // 4).mean()
-        target = np.tanh(trend_strength / (atr + 1e-6))
+        target = np.tanh(trend_strength / (atr + 1e-6)).fillna(0.0)
 
-        df["&-s_target"] = target.fillna(0.0)
+        # Quantile models need one target column per predicted quantile. FreqAI
+        # derives `label_list` from every column containing "&", in dataframe
+        # order, so the three columns must stay in ascending quantile order:
+        # down (0.1), target (0.5), up (0.9). All three hold the same realised
+        # series; they are three views of one target, not three quantities.
+        if self._use_quantile_targets():
+            df["&-s_down"] = target
+            df["&-s_target"] = target
+            df["&-s_up"] = target
+        else:
+            df["&-s_target"] = target
         return df
+
+    def _use_quantile_targets(self) -> bool:
+        """True when the configured freqaimodel emits quantiles instead of a point."""
+        model_kwargs = self.config.get("freqai", {}).get("model_kwargs", {})
+        return bool(model_kwargs.get("quantile_head", False))
 
     # ------------------------------------------------------------------
     # signals
@@ -236,6 +251,25 @@ class LSTMStrategy(IStrategy):
         df["short_threshold"] = mean - std
         df["prediction_strength"] = (df[prediction].abs() / std.clip(lower=1e-6)).clip(0, 3)
 
+        # Quantile models expose an interval. Use its width as a confidence
+        # filter: skip entries while the model is unusually uncertain.
+        if self._use_quantile_targets() and {"&-s_down", "&-s_up"} <= set(df.columns):
+            down = pd.to_numeric(df["&-s_down"], errors="coerce").fillna(0.0)
+            up = pd.to_numeric(df["&-s_up"], errors="coerce").fillna(0.0)
+            df["&-s_down"] = down
+            df["&-s_up"] = up
+            df["prediction_width"] = (up - down).clip(lower=0.0)
+            df["width_threshold"] = (
+                df["prediction_width"]
+                .rolling(200, min_periods=20)
+                .median()
+                .bfill()
+                .fillna(0.0)
+            )
+        else:
+            df["prediction_width"] = 0.0
+            df["width_threshold"] = 0.0
+
         return df
 
     def populate_entry_trend(self, df: DataFrame, metadata: dict) -> DataFrame:
@@ -245,8 +279,20 @@ class LSTMStrategy(IStrategy):
 
         tradable = (df["do_predict"] == 1) & (df["vol_rank"] > 0.5)
 
-        long_signal = crossed_above(df["&-s_target"], df["long_threshold"]) & (df["trend_z"] > 0)
-        short_signal = crossed_below(df["&-s_target"], df["short_threshold"]) & (df["trend_z"] < 0)
+        # When the model reports an interval, reject only unusually wide ones.
+        # A quantile series is smooth, so an absolute crossing trigger fires far
+        # too rarely to trade. Levels are the natural condition here.
+        use_quantiles = self._use_quantile_targets() and {"&-s_down", "&-s_up"} <= set(df.columns)
+        if use_quantiles:
+            tradable &= df["prediction_width"] <= 1.5 * df["width_threshold"]
+
+        if use_quantiles:
+            # Long only when even the pessimistic quantile is positive.
+            long_signal = (df["&-s_down"] > 0) & (df["trend_z"] > 0)
+            short_signal = (df["&-s_up"] < 0) & (df["trend_z"] < 0)
+        else:
+            long_signal = crossed_above(df["&-s_target"], df["long_threshold"]) & (df["trend_z"] > 0)
+            short_signal = crossed_below(df["&-s_target"], df["short_threshold"]) & (df["trend_z"] < 0)
 
         df.loc[tradable & long_signal, ["enter_long", "enter_tag"]] = (1, "lstm_long")
         df.loc[tradable & short_signal, ["enter_short", "enter_tag"]] = (1, "lstm_short")
@@ -257,14 +303,21 @@ class LSTMStrategy(IStrategy):
         df["exit_short"] = 0
         df["exit_tag"] = None
 
-        df.loc[
-            crossed_below(df["&-s_target"], df["long_threshold"]),
-            ["exit_long", "exit_tag"],
-        ] = (1, "lstm_reverse")
+        use_quantiles = self._use_quantile_targets() and {"&-s_down", "&-s_up"} <= set(df.columns)
 
-        df.loc[
-            crossed_above(df["&-s_target"], df["short_threshold"]),
-            ["exit_short", "exit_tag"],
-        ] = (1, "lstm_reverse")
+        if use_quantiles:
+            # Leave the long when the pessimistic bound turns negative, and the
+            # short when the optimistic bound turns positive.
+            df.loc[df["&-s_down"] < 0, ["exit_long", "exit_tag"]] = (1, "quantile_flip")
+            df.loc[df["&-s_up"] > 0, ["exit_short", "exit_tag"]] = (1, "quantile_flip")
+        else:
+            df.loc[
+                crossed_below(df["&-s_target"], df["long_threshold"]),
+                ["exit_long", "exit_tag"],
+            ] = (1, "lstm_reverse")
+            df.loc[
+                crossed_above(df["&-s_target"], df["short_threshold"]),
+                ["exit_short", "exit_tag"],
+            ] = (1, "lstm_reverse")
 
         return df

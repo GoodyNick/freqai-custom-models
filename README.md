@@ -6,8 +6,8 @@ drop into `user_data/freqaimodels/`. Nothing is copied into the `freqtrade`
 package, so everything survives Freqtrade upgrades and stays within the GPL-3.0
 licence boundary.
 
-LSTM ships today. GRU, TCN and Transformer variants follow the same pattern —
-see [Extending](#extending).
+Two models ship today — an LSTM and a quantile TCN. GRU and Transformer variants
+would follow the same pattern; see [Extending](#extending).
 
 > **Not affiliated with or endorsed by the Freqtrade or FreqAI projects.**
 > Freqtrade is GPL-3.0 software; the name and logo are trademarks of the project.
@@ -17,12 +17,40 @@ see [Extending](#extending).
 | File | Role |
 |---|---|
 | `user_data/freqaimodels/LSTMRegressor.py` | LSTM model, trainer and FreqAI adapter in one file |
-| `user_data/strategies/LSTMStrategy.py` | Feature engineering, target definition, entry/exit rules |
-| `user_data/configs/config_lstm.json` | Working configuration (no credentials, dry-run) |
+| `user_data/freqaimodels/TCNRegressor.py` | Dilated causal TCN with an ordered quantile head |
+| `user_data/strategies/FreqAIStrategy.py` | Feature engineering, target definition, entry/exit rules |
+| `user_data/configs/config_lstm.json` | Configuration for the LSTM (point estimate) |
+| `user_data/configs/config_tcn.json` | Configuration for the TCN (quantile output) |
 
-The model predicts a volatility-normalised forward-return score in `[-1, 1]`.
+Both models predict a volatility-normalised forward-return score in `[-1, 1]`.
 The strategy trades when that score clears a dynamic threshold derived from its
-own rolling distribution and agrees with short-term trend.
+own rolling distribution and agrees with short-term trend. With the TCN it also
+requires the predicted interval to be tight.
+
+## Models
+
+| | LSTM | TCN |
+|---|---|---|
+| Shape of the past | recurrent, sequential | dilated causal convolutions, parallel |
+| Receptive field | `window_size` candles (default 24) | `1 + (k−1)(2^L − 1)` candles (31 at L=4, 63 at L=5) |
+| Output | one point estimate | 0.1 / 0.5 / 0.9 quantiles |
+| Training | sequential, less stable | parallel, residual + LayerNorm |
+| Target columns | `&-s_target` | `&-s_down`, `&-s_target`, `&-s_up` |
+| Strategy rule | crosses a dynamic threshold on the point estimate | enters while the pessimistic bound stays positive, exits when it flips |
+
+The quantiles are ordered by construction, not by hope: the head emits
+`base`, `base − softplus(a)`, `base + softplus(b)`, so `q_low ≤ q_med ≤ q_high`
+holds for any input. A crossing cannot corrupt the threshold logic.
+
+The TCN's quantile width is what the strategy uses to skip entries when the model
+is unusually uncertain — something a point estimate cannot express.
+
+Note on triggers: a quantile series is smooth, so an *absolute crossing*
+(`q10` crossing zero) fires only a handful of times per month and produces almost
+no trades. The strategy therefore treats the quantiles as **levels** and lets the
+exit condition do the work.
+
+See [Models compared](docs/MODELS.md) for the reasoning behind these choices.
 
 ## Install
 
@@ -59,32 +87,61 @@ freqtrade download-data \
   --config user_data/configs/config_lstm.json \
   --timeframe 1h --trading-mode futures --timerange 20240101-
 
-# 2. backtest
+# 2a. backtest the LSTM (point estimate)
 freqtrade backtesting \
   --config user_data/configs/config_lstm.json \
-  --strategy LSTMStrategy \
+  --strategy FreqAIStrategy \
   --freqaimodel LSTMRegressor \
+  --timerange 20250601-20251001
+
+# 2b. backtest the TCN (quantile output)
+freqtrade backtesting \
+  --config user_data/configs/config_tcn.json \
+  --strategy FreqAIStrategy \
+  --freqaimodel TCNRegressor \
   --timerange 20250601-20251001
 ```
 
-`--freqaimodel LSTMRegressor` is required. FreqAI resolves it to
-`user_data/freqaimodels/LSTMRegressor.py`.
+`--freqaimodel` is required and resolves to
+`user_data/freqaimodels/<Name>.py`. The strategy is shared; the config decides
+whether it emits one target column or three.
 
-Scripts wrapping both steps live in `scripts/`.
+Scripts wrapping both steps live in `scripts/`, e.g.
+
+```bash
+STRATEGY=FreqAIStrategy FREQAIMODEL=TCNRegressor \
+  CONFIG=user_data/configs/config_tcn.json bash scripts/backtest.sh
+```
 
 ## Configuration
 
-All model knobs are under `freqai` in `config_lstm.json`:
+LSTM-specific keys:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `model_kwargs.window_size` | 24 | lookback candles fed to the LSTM |
+| `model_kwargs.window_size` | 24 | lookback candles |
 | `model_kwargs.hidden_dim` | 64 | LSTM hidden size |
-| `model_kwargs.num_lstm_layers` | 2 | stacked LSTM depth |
+| `model_kwargs.num_lstm_layers` | 2 | stacked depth |
 | `model_kwargs.dropout_percent` | 0.2 | dropout between layers |
+| `model_training_parameters.loss_function` | `smooth_l1` | `smooth_l1`, `mse`, or `mae` |
+
+TCN-specific keys:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `model_kwargs.quantile_head` | `true` | emit three target columns instead of one |
+| `model_kwargs.window_size` | 64 | lookback candles |
+| `model_kwargs.num_channels` | 32 | channels in the first block (doubles per level, capped at 256) |
+| `model_kwargs.num_levels` | 5 | number of dilated blocks; receptive field `1+(k−1)(2^L−1)` |
+| `model_kwargs.kernel_size` | 3 | convolution width |
+| `model_kwargs.dropout_percent` | 0.1 | dropout inside each block |
+
+Shared:
+
+| Key | Default | Meaning |
+|---|---|---|
 | `model_training_parameters.learning_rate` | 5e-4 | AdamW learning rate |
 | `model_training_parameters.n_epochs` | 30 | max epochs (best validation weights are restored) |
-| `model_training_parameters.loss_function` | `smooth_l1` | `smooth_l1`, `mse`, or `mae` |
 | `model_training_parameters.trainer_kwargs.batch_size` | 64 | minibatch size |
 | `train_period_days` / `backtest_period_days` | 60 / 10 | walk-forward window sizing |
 | `fit_live_predictions_candles` | 100 | window for prediction mean/std |
@@ -95,6 +152,15 @@ All model knobs are under `freqai` in `config_lstm.json`:
 `make_windows()` left-pads the sequence so a windowed model still returns the
 same number of rows it was given. Training and inference share that function, so
 there is no train/serve skew.
+
+**Causality.** The TCN pads on the left only. Symmetric padding — the default in
+most TCN implementations — leaks future candles into earlier positions and
+inflates backtest results. `scripts/verify.py` asserts that changing the latest
+candle changes the output, which fails loudly if padding regresses.
+
+**Quantile ordering.** The TCN head cannot emit crossed quantiles because the
+offsets are passed through `softplus` and applied as `base ± offset`. Ordering is
+structural, not a post-processing sort.
 
 **Persistence.** `save()` stores `{"pytrainer": trainer}` and
 `load_from_checkpoint()` returns the trainer, matching what
@@ -112,9 +178,13 @@ block when copying code out of this file.
 ## Extending
 
 To add a model, drop a new self-contained file into `user_data/freqaimodels/`
-and select it with `--freqaimodel <ClassName>`. Reuse `make_windows()` and
-`LSTMNetworkTrainer` by copying them into the new file — FreqAI loads models by
-file path, so cross-file imports are not reliable there.
+and select it with `--freqaimodel <ClassName>`. Copy `make_windows()`, the
+trainer, and the `sys.modules` registration block from an existing file —
+FreqAI loads models by file path, so cross-file imports are not reliable.
+
+If the model outputs something other than a single value per row, add a
+`quantile_head`-style switch to the strategy so it emits one target column per
+output, in order.
 
 ## Licence and commercial use
 

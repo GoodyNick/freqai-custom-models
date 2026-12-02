@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CONFIG="${CONFIG:-user_data/configs/config_lstm.json}"
-STRATEGY="${STRATEGY:-LSTMStrategy}"
+STRATEGY="${STRATEGY:-FreqAIStrategy}"
 FREQAIMODEL="${FREQAIMODEL:-LSTMRegressor}"
 TIMERANGE="${TIMERANGE:-20250601-20251001}"
 

@@ -12,7 +12,7 @@
   "trading_mode": "futures",
   "margin_mode": "isolated",
   "timeframe": "1h",
-  "strategy": "LSTMStrategy",
+  "strategy": "FreqAIStrategy",
   "cancel_open_orders_on_exit": false,
   "unfilledtimeout": {
     "entry": 10,
