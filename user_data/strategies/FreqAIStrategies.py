@@ -321,3 +321,70 @@ class FreqAIStrategy(IStrategy):
             ] = (1, "lstm_reverse")
 
         return df
+
+
+class BaselineLSTMStrategy(FreqAIStrategy):
+    """
+    Minimal point-estimate baseline.
+
+    Inherits all feature engineering and target construction from FreqAIStrategy,
+    but trades on the raw prediction with no volume, trend, confidence or
+    interval filters. Its purpose is measurement: it isolates how much signal the
+    model itself carries, so filter performance can be judged against it.
+    """
+
+    minimal_roi = {"0": 0.25}
+    stoploss = -0.10
+
+    def populate_entry_trend(self, df: DataFrame, metadata: dict) -> DataFrame:
+        df["enter_long"] = 0
+        df["enter_short"] = 0
+        df["enter_tag"] = None
+
+        usable = df["do_predict"] == 1
+        df.loc[usable & (df["&-s_target"] > 0), ["enter_long", "enter_tag"]] = (1, "baseline_long")
+        df.loc[usable & (df["&-s_target"] < 0), ["enter_short", "enter_tag"]] = (1, "baseline_short")
+        return df
+
+    def populate_exit_trend(self, df: DataFrame, metadata: dict) -> DataFrame:
+        df["exit_long"] = 0
+        df["exit_short"] = 0
+        df["exit_tag"] = None
+
+        df.loc[df["&-s_target"] < 0, ["exit_long", "exit_tag"]] = (1, "baseline_flip")
+        df.loc[df["&-s_target"] > 0, ["exit_short", "exit_tag"]] = (1, "baseline_flip")
+        return df
+
+
+class BaselineTCNStrategy(FreqAIStrategy):
+    """
+    Minimal quantile baseline.
+
+    Longs only while the 0.1 quantile is positive, shorts only while the 0.9
+    quantile is negative, exits on the flip. No volume, trend or width filters.
+
+    Comparing this against FreqAIStrategy separates two things that are easy to
+    confuse: whether the model predicts well, and whether the filters help.
+    """
+
+    minimal_roi = {"0": 0.25}
+    stoploss = -0.10
+
+    def populate_entry_trend(self, df: DataFrame, metadata: dict) -> DataFrame:
+        df["enter_long"] = 0
+        df["enter_short"] = 0
+        df["enter_tag"] = None
+
+        usable = df["do_predict"] == 1
+        df.loc[usable & (df["&-s_down"] > 0), ["enter_long", "enter_tag"]] = (1, "baseline_long")
+        df.loc[usable & (df["&-s_up"] < 0), ["enter_short", "enter_tag"]] = (1, "baseline_short")
+        return df
+
+    def populate_exit_trend(self, df: DataFrame, metadata: dict) -> DataFrame:
+        df["exit_long"] = 0
+        df["exit_short"] = 0
+        df["exit_tag"] = None
+
+        df.loc[df["&-s_down"] < 0, ["exit_long", "exit_tag"]] = (1, "baseline_flip")
+        df.loc[df["&-s_up"] > 0, ["exit_short", "exit_tag"]] = (1, "baseline_flip")
+        return df

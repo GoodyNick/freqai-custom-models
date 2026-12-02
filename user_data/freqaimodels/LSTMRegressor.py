@@ -79,6 +79,17 @@ def make_windows(x: torch.Tensor, window: int) -> torch.Tensor:
     return padded.unfold(0, window, 1).permute(0, 2, 1)
 
 
+def seed_everything(seed: int) -> None:
+    """Make a training run reproducible: weights init and batch shuffling."""
+    import random
+
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
 def build_loss(name: str) -> nn.Module:
     name = (name or "smooth_l1").lower()
     if name in {"mae", "l1"}:
@@ -341,11 +352,14 @@ class LSTMRegressor(BasePyTorchRegressor):
             "n_epochs": int(training.get("n_epochs", 30)),
             "batch_size": int(training.get("trainer_kwargs", {}).get("batch_size", training.get("batch_size", 64))),
             "loss_function": str(training.get("loss_function", "smooth_l1")),
+            "random_seed": model_kwargs.get("random_seed"),
         }
 
     # -- fit ----------------------------------------------------------------
     def fit(self, data_dictionary: dict[str, Any], dk: FreqaiDataKitchen, **kwargs: Any) -> Any:
         p = self._params()
+        if p["random_seed"] is not None:
+            seed_everything(int(p["random_seed"]))
         n_features = int(data_dictionary["train_features"].shape[1])
 
         model = LSTMNetwork(

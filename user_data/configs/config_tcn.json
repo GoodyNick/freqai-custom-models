@@ -112,7 +112,8 @@
       "num_channels": 32,
       "num_levels": 5,
       "kernel_size": 3,
-      "dropout_percent": 0.1
+      "dropout_percent": 0.1,
+      "random_seed": 42
     }
   }
 }

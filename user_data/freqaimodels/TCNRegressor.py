@@ -86,6 +86,17 @@ def make_windows(x: torch.Tensor, window: int) -> torch.Tensor:
     return padded.unfold(0, window, 1).permute(0, 2, 1)
 
 
+def seed_everything(seed: int) -> None:
+    """Make a training run reproducible: weights init and batch shuffling."""
+    import random
+
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
 def pinball_loss(pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
     """
     Quantile (pinball) loss.
@@ -383,6 +394,7 @@ class TCNRegressor(BasePyTorchRegressor):
             "batch_size": int(
                 training.get("trainer_kwargs", {}).get("batch_size", training.get("batch_size", 64))
             ),
+            "random_seed": model_kwargs.get("random_seed"),
         }
 
     def fit(self, data_dictionary: dict[str, Any], dk: FreqaiDataKitchen, **kwargs: Any) -> Any:
@@ -393,6 +405,8 @@ class TCNRegressor(BasePyTorchRegressor):
             )
 
         p = self._params()
+        if p["random_seed"] is not None:
+            seed_everything(int(p["random_seed"]))
         n_features = int(data_dictionary["train_features"].shape[1])
 
         model = TCNNetwork(

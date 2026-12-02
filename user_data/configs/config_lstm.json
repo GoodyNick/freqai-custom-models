@@ -78,7 +78,9 @@
     "fit_live_predictions_candles": 100,
     "continual_learning": false,
     "feature_parameters": {
-      "include_timeframes": ["1h"],
+      "include_timeframes": [
+        "1h"
+      ],
       "include_corr_pairlist": [],
       "label_period_candles": 24,
       "include_shifted_candles": 2,
@@ -86,7 +88,10 @@
       "weight_factor": 0.9,
       "principal_component_analysis": false,
       "use_SVM_to_remove_outliers": true,
-      "indicator_periods_candles": [10, 20]
+      "indicator_periods_candles": [
+        10,
+        20
+      ]
     },
     "data_split_parameters": {
       "test_size": 0.2,
@@ -94,7 +99,7 @@
     },
     "model_training_parameters": {
       "learning_rate": 0.0005,
-      "weight_decay": 0.00005,
+      "weight_decay": 5e-05,
       "n_epochs": 30,
       "loss_function": "smooth_l1",
       "trainer_kwargs": {
@@ -105,7 +110,8 @@
       "window_size": 24,
       "hidden_dim": 64,
       "num_lstm_layers": 2,
-      "dropout_percent": 0.2
+      "dropout_percent": 0.2,
+      "random_seed": 42
     }
   }
 }

@@ -18,7 +18,7 @@ would follow the same pattern; see [Extending](#extending).
 |---|---|
 | `user_data/freqaimodels/LSTMRegressor.py` | LSTM model, trainer and FreqAI adapter in one file |
 | `user_data/freqaimodels/TCNRegressor.py` | Dilated causal TCN with an ordered quantile head |
-| `user_data/strategies/FreqAIStrategy.py` | Feature engineering, target definition, entry/exit rules |
+| `user_data/strategies/FreqAIStrategies.py` | Three strategies: full-fat, and one baseline per model |
 | `user_data/configs/config_lstm.json` | Configuration for the LSTM (point estimate) |
 | `user_data/configs/config_tcn.json` | Configuration for the TCN (quantile output) |
 
@@ -51,6 +51,32 @@ no trades. The strategy therefore treats the quantiles as **levels** and lets th
 exit condition do the work.
 
 See [Models compared](docs/MODELS.md) for the reasoning behind these choices.
+
+## Strategies
+
+All three strategies share the same feature engineering and target definition, so
+differences between them come only from the trading rule.
+
+| Class | Pairs with | Rule |
+|---|---|---|
+| `FreqAIStrategy` | either model | volume, trend, confidence and interval-width filters |
+| `BaselineLSTMStrategy` | LSTM | long if prediction > 0, short if < 0, exit on flip |
+| `BaselineTCNStrategy` | TCN | long while `q10` > 0, short while `q90` < 0, exit on flip |
+
+The baselines exist for **measurement, not profit**. If the full strategy beats
+its baseline, the filters earn their complexity. If the baseline beats the full
+strategy, they don't — and you need to know that before tuning anything.
+
+```bash
+# baseline TCN, same config, different strategy
+freqtrade backtesting \
+  --config user_data/configs/config_tcn.json \
+  --strategy BaselineTCNStrategy \
+  --freqaimodel TCNRegressor \
+  --timerange 20250401-20250501
+```
+
+`--strategy` overrides the `strategy` key in the config file.
 
 ## Install
 
@@ -113,6 +139,18 @@ STRATEGY=FreqAIStrategy FREQAIMODEL=TCNRegressor \
   CONFIG=user_data/configs/config_tcn.json bash scripts/backtest.sh
 ```
 
+## Analysis
+
+```bash
+python scripts/analyze.py                  # newest result
+python scripts/analyze.py path/to/result.zip
+```
+
+Prints headline statistics (profit factor, expectancy, Sharpe, drawdown, market
+change), then a monthly breakdown, per-pair and long/short splits, and an exit
+reason table. Trades shown by month make it obvious whether an edge is stable or
+comes from one good week.
+
 ## Configuration
 
 LSTM-specific keys:
@@ -141,6 +179,7 @@ Shared:
 | Key | Default | Meaning |
 |---|---|---|
 | `model_training_parameters.learning_rate` | 5e-4 | AdamW learning rate |
+| `model_kwargs.random_seed` | `42` in both configs | seeds init and shuffling; `null` for nondeterministic runs |
 | `model_training_parameters.n_epochs` | 30 | max epochs (best validation weights are restored) |
 | `model_training_parameters.trainer_kwargs.batch_size` | 64 | minibatch size |
 | `train_period_days` / `backtest_period_days` | 60 / 10 | walk-forward window sizing |
