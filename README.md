@@ -144,12 +144,17 @@ STRATEGY=FreqAIStrategy FREQAIMODEL=TCNRegressor \
 ```bash
 python scripts/analyze.py                  # newest result
 python scripts/analyze.py path/to/result.zip
+python scripts/compare.py                  # latest result per identifier, side by side
 ```
 
-Prints headline statistics (profit factor, expectancy, Sharpe, drawdown, market
-change), then a monthly breakdown, per-pair and long/short splits, and an exit
-reason table. Trades shown by month make it obvious whether an edge is stable or
-comes from one good week.
+`analyze.py` prints headline statistics (profit factor, expectancy, Sharpe,
+drawdown, market change), then a monthly breakdown, per-pair and long/short
+splits, and an exit reason table. Trades shown by month make it obvious whether
+an edge is stable or comes from one good week.
+
+`compare.py` puts every identifier side by side and reports gross profit before
+fees, because fee drag has repeatedly been the difference between a positive and
+a flat result here.
 
 ## Model skill
 
