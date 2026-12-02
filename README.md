@@ -1,9 +1,13 @@
-# FreqAI LSTM Strategy
+# FreqAI Custom Models
 
-A self-contained [FreqAI](https://www.freqtrade.io/en/stable/freqai/) model and
-strategy pair for [Freqtrade](https://www.freqtrade.io/). Nothing is copied into
-the `freqtrade` package, so it survives Freqtrade upgrades and stays within the
-GPL-3.0 licence boundary.
+A small collection of self-contained [FreqAI](https://www.freqtrade.io/en/stable/freqai/)
+models for [Freqtrade](https://www.freqtrade.io/), each in a single file you can
+drop into `user_data/freqaimodels/`. Nothing is copied into the `freqtrade`
+package, so everything survives Freqtrade upgrades and stays within the GPL-3.0
+licence boundary.
+
+LSTM ships today. GRU, TCN and Transformer variants follow the same pattern —
+see [Extending](#extending).
 
 > **Not affiliated with or endorsed by the Freqtrade or FreqAI projects.**
 > Freqtrade is GPL-3.0 software; the name and logo are trademarks of the project.
@@ -25,7 +29,7 @@ own rolling distribution and agrees with short-term trend.
 Requires Python 3.11–3.13.
 
 ```bash
-cd ~/Dev/FreqAI-LSTM-Strategy
+cd ~/Dev/freqai-custom-models
 python3.12 -m venv .venv
 source .venv/bin/activate
 
