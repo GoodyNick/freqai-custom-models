@@ -151,6 +151,25 @@ change), then a monthly breakdown, per-pair and long/short splits, and an exit
 reason table. Trades shown by month make it obvious whether an edge is stable or
 comes from one good week.
 
+## Model skill
+
+```bash
+python scripts/skill.py tcn-demo
+```
+
+Trading statistics can look acceptable while the model predicts nothing. This
+measures the model directly: it reconstructs the target from candles, joins it to
+the saved backtest predictions, and reports the Spearman information coefficient
+against the *realised forward return*, the directional hit rate, and quantile
+calibration.
+
+Run it **before** backtesting. An IC near zero means no amount of strategy tuning
+will help, and it takes seconds instead of the ~40 minutes a full walk-forward
+costs.
+
+Current results, including a fixed target bug that made the label 93% past
+information, are recorded in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+
 ## Configuration
 
 LSTM-specific keys:

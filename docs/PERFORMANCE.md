@@ -70,33 +70,62 @@ expected number and confirms the shift is aligned.
 
 ---
 
-## Current status — fixed target, insufficient sample
+## 2025-03-18 → 2025-08-01, fixed target — no demonstrated edge
 
-Four walk-forward windows (2025-03-05 → 2025-03-25), 960 observations:
+32 walk-forward windows, 7,344 observations.
 
-| Metric | Value | Reference |
+| | Baseline TCN | Full TCN |
 |---|---|---|
-| IC vs target | +0.053 | was +0.620 (leak removed) |
-| IC vs 24-candle forward return | +0.049 | standard error ≈ 0.032 |
-| Mean IC per window | −0.045 | |
-| Windows with IC > 0 | 2 / 4 | |
-| Directional hit rate | 48.8% | 50% is chance |
-| P(target < q10) | 5.5% | ideal 10% |
-| P(target > q90) | 28.5% | ideal 10% |
+| Trades | 33 | 12 |
+| Win rate | 51.5% | 41.7% |
+| Profit factor | 0.67 | 0.79 |
+| Net | −7.85 (−0.79%) | −1.40 (−0.14%) |
+| Max drawdown | 1.46% | 0.34% |
+| Long / short | +8.39 / −16.24 | +2.28 / −3.67 |
+| Market change | +68.01% | +68.01% |
 
-**Verdict: no demonstrated edge.** The label fix is validated — the target is no
-longer trivially predictable — but four windows cannot separate +0.049 from zero,
-and the per-window ICs disagree in sign (−0.183 to +0.072).
+Model skill, measured per window:
 
-The quantile calibration is one-sided: the upper bound is breached almost three
-times more often than it should be, meaning the model under-predicts upside. The
-lower bound is correspondingly over-cautious, so the width filter is less
-protective than it appears.
+| Metric | Value |
+|---|---|
+| Mean IC vs 24-candle forward return | **+0.0698** (sd 0.286) |
+| Windows with IC > 0 | 19 / 32 |
+| t / p | +1.38 / **0.178** |
+| Mean directional hit rate | **0.497** |
+| P(target < q10) | 14.7% |
+| P(target > q90) | 27.3% |
+
+**Verdict: no statistically significant edge.** p = 0.18, and the directional
+hit rate is indistinguishable from a coin flip. The mean IC is positive, but its
+spread across windows (sd 0.286) swamps the mean.
+
+Two methodological notes worth keeping:
+
+- **Pooled IC is misleading.** Concatenating all windows gives IC −0.039 while
+  the per-window mean is +0.070. Windows have different prediction levels, so
+  pooling inverts the rank relationship through Simpson's paradox. `skill.py`
+  now reports the per-window mean, sd, t and p instead of encouraging the pooled
+  number.
+- **A higher win rate is not an edge.** Fixing the target raised the baseline win
+  rate from 27.6% to 51.5%, but profit factor stayed below 1: the wins got
+  smaller and the losses stayed large. Win rate alone would have looked like a
+  large improvement.
+
+Other observations:
+
+- Trade count collapsed (116 → 33, and 68 → 12) because predictions cluster near
+  zero once the label stops rewarding momentum.
+- Shorts remain the main source of loss in a market that rose 68%.
+- The upper quantile is still breached almost three times too often, so the
+  interval is not yet trustworthy as a confidence filter.
 
 ### Next
 
-1. A 5-month walk-forward (≈32 windows) to get enough windows to judge the sign.
-2. Re-check calibration; if the upper quantile stays biased, investigate the
-   `tanh` compression or an asymmetric loss weighting.
-3. Do not tune strategy filters against a signal whose IC is not yet established.
-   Filters cannot fix an absent edge — this run proved that.
+1. Decide what the model should predict. Direction over 24 candles from OHLCV
+   indicators looks close to unpredictable — an IC near zero is the expected
+   result, not a tuning failure.
+2. Consider targets with more structure than direction: volatility (strongly
+   autocorrelated), relative returns between pairs, or funding/carry.
+3. Do not tune strategy filters against a signal whose IC is not established.
+   The void run already demonstrated that filters can halve a loss without
+   creating an edge.

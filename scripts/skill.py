@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import talib.abstract as ta
+from scipy import stats
 from scipy.stats import spearmanr
 
 PRED_DIR = Path("user_data/models")
@@ -97,15 +98,31 @@ def main() -> int:
         print(f"P(target < q10)     {below:.1%}")
         print(f"P(target > q90)     {above:.1%}")
 
-    print("\nIC per window")
-    per_window = (
-        df.groupby("window")
-        .apply(lambda g: spearmanr(g["&-s_target"], g["target"]).statistic, include_groups=False)
-        .round(3)
+    print("\nper-window skill")
+    per_window = df.groupby("window").apply(
+        lambda g: pd.Series(
+            {
+                "ic": spearmanr(g["&-s_target"], g["target"]).statistic,
+                "hit": (np.sign(g["&-s_target"]) == np.sign(g["target"])).mean(),
+            }
+        ),
+        include_groups=False,
     )
-    print(per_window.to_string())
-    print(f"\nmean window IC      {per_window.mean():+.4f}")
-    print(f"windows with IC > 0 {(per_window > 0).sum()} / {len(per_window)}")
+    print(per_window.round(3).to_string())
+
+    # Pooled IC mixes windows with different prediction levels and can invert
+    # sign through Simpson's paradox. The per-window mean is the honest measure.
+    ics = per_window["ic"]
+    n = len(ics)
+    mean_ic, sd_ic = ics.mean(), ics.std(ddof=1)
+    t_stat = mean_ic / (sd_ic / np.sqrt(n)) if sd_ic > 0 else 0.0
+    p_value = 2 * (1 - stats.t.cdf(abs(t_stat), n - 1))
+
+    print(f"\nwindows              {n}")
+    print(f"mean IC              {mean_ic:+.4f}  (sd {sd_ic:.3f})")
+    print(f"windows with IC > 0  {(ics > 0).sum()} / {n}")
+    print(f"t / p                {t_stat:+.2f} / {p_value:.3f}")
+    print(f"mean hit rate        {per_window['hit'].mean():.3f}")
     return 0
 
 
