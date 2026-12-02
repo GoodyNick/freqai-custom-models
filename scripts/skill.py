@@ -29,7 +29,15 @@ from scipy.stats import spearmanr
 
 PRED_DIR = Path("user_data/models")
 DATA_DIR = Path("user_data/data/binance/futures")
-PAIR_BY_TOKEN = {"btc": "BTC/USDT:USDT", "eth": "ETH/USDT:USDT"}
+PAIR_BY_TOKEN = {
+    "btc": "BTC/USDT:USDT",
+    "eth": "ETH/USDT:USDT",
+    "sol": "SOL/USDT:USDT",
+    "bnb": "BNB/USDT:USDT",
+    "xrp": "XRP/USDT:USDT",
+    "ada": "ADA/USDT:USDT",
+    "doge": "DOGE/USDT:USDT",
+}
 
 # Must match FreqAIStrategy.set_freqai_targets.
 HORIZON = 72

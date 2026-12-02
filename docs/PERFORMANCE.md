@@ -198,3 +198,104 @@ Shortcuts that were **not** taken, and why:
   here; selecting it would be the same mistake the original target made.
 - Dropping the shorts. Shorts lose in all three models, but removing them after
   seeing the result is in-sample selection on a rising market.
+
+---
+
+## Multi-pair baseline and the cost ceiling
+
+BTC+ETH produced 74 trades and p=0.25 — underpowered. Four pairs (BTC, BNB, DOGE,
+ADA at 1h) produce 4× the independent bets, and 64 walk-forward windows:
+
+| | Value |
+|---|---|
+| Trades | 159 |
+| Mean IC | +0.167 (t=3.74, **p<0.001**, 41/64 windows positive) |
+| Net | +3.25 USDT (+0.32%) |
+| Profit factor | 1.01 |
+| Max drawdown | 4.16% |
+
+The signal is now statistically unambiguous — and the strategy still makes
+nothing. Decomposing the P&L explains why:
+
+| | Value |
+|---|---|
+| Gross, before fees | +18.93 |
+| Fees | −15.69 (**83% of gross**) |
+| Net | +3.25 |
+
+Gross edge per trade is ~0.12%; round-trip fee is ~0.10%. The edge and its cost
+are the same size, so the strategy is a coin flip that pays commission.
+
+### Trading only the extremes
+
+Since the information coefficient measures *ranking*, the edge should be
+concentrated in the tails. Testing that directly, holding the models fixed:
+
+| entry_rank | trades | net | gross | fees | fee share of gross | PF | SQN | p |
+|---|---|---|---|---|---|---|---|---|
+| 0.80 | 159 | +0.32% | 18.93 | 15.69 | 83% | 1.01 | 0.06 | 0.954 |
+| 0.90 | 109 | +2.43% | 35.04 | 10.79 | 31% | 1.14 | 0.45 | 0.652 |
+| **0.95** | **90** | **+4.24%** | **51.33** | **8.93** | **17%** | **1.28** | **0.83** | **0.409** |
+| 0.97 | 88 | +3.15% | — | — | — | 1.21 | 0.63 | 0.533 |
+
+Two things to note. Gross profit **rises** as the threshold tightens, so this is
+not merely cost reduction — the signal really is concentrated in the extreme 5%.
+And the trend breaks at 0.97, which is the difference between a real optimum and
+"more is better". Tuning stopped at 0.95 for that reason.
+
+At 0.95: 4 of 6 months positive, July +4.77 (the month that killed earlier
+versions), max drawdown 2.41%. Still not significant (p=0.409), and still uneven:
+DOGE −23.85, BNB +32.05, BTC +23.30, ADA +10.90; longs +55.6, shorts −13.2.
+
+### Adding funding rate
+
+Funding measures positioning and crowding — information price cannot express.
+Walk-forward IC with and without it, per pair:
+
+| Pair | Price only | + Funding | Δ |
+|---|---|---|---|
+| ADA | 0.214 | 0.348 | +0.134 |
+| SOL | 0.225 | 0.300 | +0.075 |
+| DOGE | 0.185 | 0.261 | +0.076 |
+| BNB | 0.274 | 0.292 | +0.018 |
+| XRP | 0.135 | 0.151 | +0.016 |
+| ETH | 0.092 | 0.093 | +0.001 |
+| BTC | 0.234 | 0.205 | −0.029 |
+
+Mean +0.042, positive on 5 of 7 pairs. Implementation note: funding is not part
+of OHLCV, so it is loaded from the local futures data file and aligned by
+timestamp. That makes the strategy no longer pure-OHLCV, and a live deployment
+would need `ccxt.fetchFundingRateHistory` instead of the file.
+
+**But it made the traded result worse.** Same 4 pairs, same threshold, 61
+features instead of 56:
+
+| | No funding | With funding |
+|---|---|---|
+| Trades | 90 | 126 |
+| Net | **+4.24%** | **−3.22%** |
+| Profit factor | 1.28 | 0.87 |
+| Max drawdown | 2.41% | 7.19% |
+| Mean IC | 0.167 | 0.176 |
+| IC p | <0.001 | 0.001 |
+
+Better IC, much worse PnL. Funding is therefore opt-in
+(`freqai.model_kwargs.use_funding`, default false) and kept as a research option
+rather than part of the baseline.
+
+### The pattern that keeps repeating
+
+Three separate changes now — the ridge hybrid, XGBoost, and funding features —
+each **raised** information coefficient and **lowered** realised profit:
+
+| Change | IC | Net |
+|---|---|---|
+| TCN baseline | 0.170 | +3.53% |
+| + ridge hybrid | 0.200 | −0.42% |
+| XGBoost instead of TCN | 0.193 | −0.93% |
+| + funding features | 0.176 | −3.22% |
+
+IC differences of 0.01–0.03 are inside the noise for trading purposes. Realised
+PnL is decided by which specific trades the threshold admits, not by the average
+rank correlation. Any future decision in this repo should be made on PnL and
+drawdown, using IC only to confirm that a signal exists at all.

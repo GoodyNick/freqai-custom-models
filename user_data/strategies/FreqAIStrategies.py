@@ -12,6 +12,7 @@ written during a backtest, no monkey-patching of freqtrade.
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Dict
 
 import numpy as np
@@ -148,6 +149,19 @@ class FreqAIStrategy(IStrategy):
         df["%-up_share72"] = (df["close"].pct_change() > 0).rolling(72).mean()
         df["%-skew168"] = df["close"].pct_change().rolling(168).skew()
 
+        # Funding rate is not in OHLCV, so it is loaded from the local futures
+        # data file and aligned by timestamp. Opt-in: see _use_funding().
+        if self._use_funding():
+            funding = self._funding_series(metadata.get("pair", ""))
+            if funding is not None and len(funding):
+                aligned = funding.reindex(pd.to_datetime(df["date"], utc=True), method="ffill")
+                series = pd.Series(aligned.to_numpy(), index=df.index)
+                df["%-funding"] = series
+                df["%-funding_z"] = (series - series.rolling(168).mean()) / series.rolling(168).std()
+                df["%-funding_chg"] = series.diff(24)
+                df["%-funding_ma24"] = series.rolling(24).mean()
+                df["%-funding_positive_share"] = (series > 0).rolling(72).mean()
+
         # structural break detector (not expanded across periods)
         df["%-cusum_close"] = (df["close"] - df["close"].mean()).cumsum()
 
@@ -222,6 +236,51 @@ class FreqAIStrategy(IStrategy):
         model_kwargs = self.config.get("freqai", {}).get("model_kwargs", {})
         return bool(model_kwargs.get("quantile_head", False))
 
+    def _entry_rank(self) -> float:
+        """Entry percentile, overridable from freqai.model_kwargs.entry_rank."""
+        model_kwargs = self.config.get("freqai", {}).get("model_kwargs", {})
+        return float(model_kwargs.get("entry_rank", self.entry_rank))
+
+    def _use_funding(self) -> bool:
+        """
+        Funding features are opt-in (freqai.model_kwargs.use_funding).
+
+        They raised information coefficient on 5 of 7 pairs but made the traded
+        result worse (-3.22% vs +4.24%), so they are off by default. Enable them
+        for research, not for the baseline.
+        """
+        model_kwargs = self.config.get("freqai", {}).get("model_kwargs", {})
+        return bool(model_kwargs.get("use_funding", False))
+
+    def _funding_series(self, pair: str):
+        """
+        Hourly funding-rate series for a pair, loaded once from the local futures
+        data directory. Returns None when unavailable (e.g. no data file), in
+        which case the funding features are simply omitted.
+        """
+        if not pair:
+            return None
+        cache = getattr(self, "_funding_cache", None)
+        if cache is None:
+            cache = self._funding_cache = {}
+        if pair in cache:
+            return cache[pair]
+
+        base = pair.split("/")[0]
+        exchange = self.config.get("exchange", {}).get("name", "binance")
+        path = (
+            Path(self.config["user_data_dir"])
+            / "data" / exchange / "futures"
+            / f"{base}_USDT_USDT-1h-funding_rate.feather"
+        )
+        series = None
+        if path.exists():
+            frame = pd.read_feather(path)
+            frame["date"] = pd.to_datetime(frame["date"], utc=True)
+            series = frame.set_index("date")["funding_rate"].sort_index()
+        cache[pair] = series
+        return series
+
     # ------------------------------------------------------------------
     # signals
     # ------------------------------------------------------------------
@@ -295,9 +354,10 @@ class FreqAIStrategy(IStrategy):
 
         # Rank-based entries: the model ranks outcomes better than it calls
         # direction, so only the extremes of its own distribution are traded.
+        rank = self._entry_rank()
         tradable = df["do_predict"] == 1
-        long_signal = df["pred_rank"] > self.entry_rank
-        short_signal = df["pred_rank"] < (1.0 - self.entry_rank)
+        long_signal = df["pred_rank"] > rank
+        short_signal = df["pred_rank"] < (1.0 - rank)
 
         df.loc[tradable & long_signal, ["enter_long", "enter_tag"]] = (1, "rank_long")
         df.loc[tradable & short_signal, ["enter_short", "enter_tag"]] = (1, "rank_short")
