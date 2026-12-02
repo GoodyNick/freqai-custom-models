@@ -1,0 +1,33 @@
+# Freqtrade runtime artifacts
+user_data/data/
+user_data/models/
+user_data/backtest_results/
+user_data/logs/
+user_data/notebooks/.ipynb_checkpoints/
+user_data/hyperopt_results/
+user_data/plot/
+
+# Local config with real credentials — never commit this
+user_data/configs/config_local.json
+user_data/configs/*_local.json
+user_data/configs/*.secret.json
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Logs / scratch
+*.log
+prediction_metrics.csv
+freqtrade.log

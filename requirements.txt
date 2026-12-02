@@ -1,0 +1,18 @@
+# Requirements for the FreqAI LSTM example
+#
+# Freqtrade pins most of the stack; install it first, then the FreqAI extras.
+# torch is installed separately so the CPU-only wheel can be selected:
+#
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+#
+freqtrade>=2026.11
+
+# FreqAI runtime dependencies that are not pulled in by freqtrade itself.
+datasieve>=0.1.9
+torch>=2.2
+
+# freqtrade.freqai.tensorboard imports these at module level. Without them
+# get_tb_logger() raises, and FreqAI skips training entirely while reporting
+# zero predictions instead of an obvious failure.
+xgboost>=2.0
+tensorboard>=2.14

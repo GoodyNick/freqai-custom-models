@@ -1,2 +1,0 @@
-pair,total_predictions,fraction_predicted,rolling_accuracy,mae,avg_confidence_correct,correlation
-BTC/USDT:USDT,735,0.9607843137254902,0.72,0.31684005647222874,0.4201198259802018,0.6813705626588518
