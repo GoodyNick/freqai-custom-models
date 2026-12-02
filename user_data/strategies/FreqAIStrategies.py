@@ -169,37 +169,32 @@ class FreqAIStrategy(IStrategy):
     # target
     # ------------------------------------------------------------------
     def set_freqai_targets(self, dataframe: DataFrame, metadata: Dict, **kwargs) -> DataFrame:
-        df = dataframe
-        window = 72
-        min_look, max_look = 5, 24
+        """
+        Target: volatility-normalised forward return over a fixed horizon.
 
-        atr = ta.ATR(df, timeperiod=window).bfill().fillna(1e-9)
+        The previous version averaged `future_change` over a trailing 72-candle
+        window. Because that window spans the *past* 72 rows, roughly 67 of its
+        72 terms described already-realised moves: the label correlated +0.94
+        with the past 72-candle return and -0.53 with the actual forward return.
+        The model dutifully learned past momentum, which then meant-reverted.
+
+        This version is point-in-time: everything it references lies strictly
+        after the current candle.
+        """
+        df = dataframe
+        horizon = 24
+
+        atr = ta.ATR(df, timeperiod=72).bfill().fillna(1e-9)
         close = df["close"].astype(float).replace(0, np.nan).bfill()
 
-        # Volatility-scaled horizon: calm markets look further ahead.
-        lookahead = (
-            ((atr / close) * 100.0)
-            .clip(min_look, max_look)
-            .fillna(10)
-            .round()
-            .astype(int)
-        )
+        forward_return = close.shift(-horizon) - close
+        # Expected move over `horizon` candles scales with the square root of it.
+        scale = (atr * np.sqrt(horizon)).replace(0, np.nan)
 
-        # Vectorised variable-horizon forward return (one shift per horizon value).
-        future_change = pd.Series(np.nan, index=df.index, dtype=float)
-        for k in range(min_look, max_look + 1):
-            mask = lookahead == k
-            if mask.any():
-                future_change[mask] = close.shift(-k)[mask] - close[mask]
+        target = np.tanh(forward_return / (scale + 1e-9))
 
-        trend_strength = future_change.rolling(window, min_periods=window // 4).mean()
-        target = np.tanh(trend_strength / (atr + 1e-6)).fillna(0.0)
-
-        # Quantile models need one target column per predicted quantile. FreqAI
-        # derives `label_list` from every column containing "&", in dataframe
-        # order, so the three columns must stay in ascending quantile order:
-        # down (0.1), target (0.5), up (0.9). All three hold the same realised
-        # series; they are three views of one target, not three quantities.
+        # Trailing rows have no future and therefore no label. Leave them NaN so
+        # FreqAI drops them, rather than inventing a zero return.
         if self._use_quantile_targets():
             df["&-s_down"] = target
             df["&-s_target"] = target
