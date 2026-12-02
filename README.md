@@ -170,6 +170,21 @@ costs.
 Current results, including a fixed target bug that made the label 93% past
 information, are recorded in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
+## Research harness
+
+```bash
+python scripts/research.py
+```
+
+Tests a grid of feature sets, horizons and target types (absolute vs relative)
+with a FreqAI-like walk-forward, reporting per-window information coefficient in
+seconds rather than the ~40 minutes a full backtest costs.
+
+This is how the 3-day horizon and the multi-day feature set were found: BTC at
+h=72 with OHLCV-only features reaches mean IC 0.238 (t=3.20, p=0.006, 13/16
+windows positive). The conclusion — a real but weak signal, not enough to trade
+profitably after costs — is written up in `docs/PERFORMANCE.md`.
+
 ## Configuration
 
 LSTM-specific keys:

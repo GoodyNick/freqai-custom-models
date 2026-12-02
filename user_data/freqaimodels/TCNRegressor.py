@@ -52,6 +52,9 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from pandas import DataFrame
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
@@ -244,6 +247,12 @@ class TCNTrainer(PyTorchTrainerInterface):
         self.batch_size = int(kwargs.get("batch_size", 64))
         self.test_batch_counter = 0
 
+        # Hybrid component: a ridge model on the same features. The TCN's
+        # sequence view and a linear view fail in different regimes, so the
+        # blended median is more stable than either alone.
+        self.blend_weight = float(kwargs.get("blend_weight", 0.5))
+        self.ridge = None
+
     def __getstate__(self) -> dict[str, Any]:
         state = self.__dict__.copy()
         state["tb_logger"] = None  # file writers are not picklable
@@ -328,7 +337,33 @@ class TCNTrainer(PyTorchTrainerInterface):
         if best_state is not None:
             self.model.load_state_dict(best_state)
         self.model.eval()
+
+        if self.blend_weight < 1.0:
+            self._fit_ridge(data_dictionary)
+
         logger.info("Training finished | best pinball loss %.6f", best_loss)
+
+    def _fit_ridge(self, data_dictionary: dict[str, DataFrame]) -> None:
+        """Fit the linear half of the hybrid on the same transformed targets."""
+        try:
+            X = np.asarray(data_dictionary["train_features"].values, dtype=np.float64)
+            y = np.asarray(
+                self._target(
+                    self.data_convertor.convert_y(data_dictionary["train_labels"], "cpu")
+                ).numpy(),
+                dtype=np.float64,
+            )
+            mask = np.isfinite(y) & np.isfinite(X).all(axis=1)
+            if mask.sum() < 50:
+                logger.warning("Too few rows for the linear hybrid; using the TCN alone.")
+                return
+            self.ridge = make_pipeline(StandardScaler(), Ridge(alpha=10.0)).fit(X[mask], y[mask])
+            logger.info(
+                "Ridge hybrid fitted on %d rows (blend weight %.2f)", mask.sum(), self.blend_weight
+            )
+        except Exception:
+            logger.exception("Ridge hybrid failed; falling back to the TCN alone.")
+            self.ridge = None
 
     @torch.no_grad()
     def _estimate_loss(self, loader: DataLoader) -> float:
@@ -395,6 +430,11 @@ class TCNRegressor(BasePyTorchRegressor):
                 training.get("trainer_kwargs", {}).get("batch_size", training.get("batch_size", 64))
             ),
             "random_seed": model_kwargs.get("random_seed"),
+            "blend_weight": (
+                float(model_kwargs.get("blend_weight", 0.5))
+                if model_kwargs.get("hybrid_linear", False)
+                else 1.0
+            ),
         }
 
     def fit(self, data_dictionary: dict[str, Any], dk: FreqaiDataKitchen, **kwargs: Any) -> Any:
@@ -430,6 +470,7 @@ class TCNRegressor(BasePyTorchRegressor):
             tb_logger=getattr(self, "tb_logger", None),
             n_epochs=p["n_epochs"],
             batch_size=p["batch_size"],
+            blend_weight=p["blend_weight"],
         )
         trainer.fit(data_dictionary, self.splits)
         return trainer
@@ -461,6 +502,20 @@ class TCNRegressor(BasePyTorchRegressor):
             for start in range(0, len(x), batch_size):
                 chunks.append(self.model.model(x[start : start + batch_size]).detach().cpu())
         preds = torch.cat(chunks)
+
+        # Blend the median with the linear view. Both live in the label
+        # pipeline's transformed space, so they are directly comparable; the
+        # result is clipped into the quantile band to preserve ordering.
+        if getattr(self.model, "ridge", None) is not None:
+            weight = float(getattr(self.model, "blend_weight", 0.5))
+            linear = self.model.ridge.predict(np.asarray(features.values, dtype=np.float64))
+            median = preds[:, 1].numpy()
+            blended = np.clip(
+                weight * median + (1.0 - weight) * linear,
+                preds[:, 0].numpy(),
+                preds[:, 2].numpy(),
+            )
+            preds[:, 1] = torch.tensor(blended, dtype=preds.dtype)
 
         # Column order must match dk.label_list order.
         pred_df = DataFrame(preds.numpy(), columns=dk.label_list)

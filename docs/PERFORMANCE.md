@@ -129,3 +129,72 @@ Other observations:
 3. Do not tune strategy filters against a signal whose IC is not established.
    The void run already demonstrated that filters can halve a loss without
    creating an edge.
+
+---
+
+## Research round: longer horizon, richer features, rank-based entries
+
+Following the points above, a research harness was built to test hypotheses in
+seconds rather than 40-minute backtests (`scripts/research.py`).
+
+### What changed
+
+| Element | Before | After |
+|---|---|---|
+| Horizon | 24 candles (1 day) | **72 candles (3 days)** |
+| Features | indicator set | **+ `ret72`, `ret168`, `rv168`, `up_share24`, `up_share72`, `skew168`** |
+| Entry | prediction vs mean+std | **top/bottom 20% of its own trailing 200-candle rank** |
+| Exit | quantile flip | **rank crosses 0.5** |
+
+The rank-based entry follows from the measurement, not from intuition: the
+information coefficient is a *ranking* statistic and the directional hit rate was
+0.50, so betting on the sign of a prediction discards most of the signal.
+
+### Result: a real but weak signal
+
+Walk-forward, 32 windows, measured on the 72-candle forward return:
+
+| Model | Trades | Net | PF | SQN | p-value | Max DD | mean IC | IC p |
+|---|---|---|---|---|---|---|---|---|
+| TCN | 74 | +3.53% | 1.50 | 1.16 | 0.250 | 1.54% | 0.170 | 0.017 |
+| TCN + ridge hybrid | 65 | −0.42% | 0.95 | −0.14 | 0.886 | 3.60% | 0.200 | 0.011 |
+| XGBoost (built in) | 61 | −0.93% | 0.87 | −0.34 | 0.733 | 3.06% | 0.193 | 0.006 |
+
+The signal is genuine in the statistical sense — IC ≈ 0.17–0.20 with p ≤ 0.02,
+positive in 23–25 of 32 windows — and it **generalises to a pair the research
+never touched**: SOL/USDT at the same horizon gives mean IC +0.201 with 72% of
+windows positive.
+
+But **none of the strategies is statistically profitable**: Freqtrade's
+profitability p-value is 0.25 for the best of them. A +3.53% return over five
+months, with June alone contributing +43.33, is not distinguishable from luck.
+
+### Two lessons worth more than the result
+
+**Rank correlation is not profit.** The hybrid had the best IC (0.200) and the
+worst PnL. XGBoost had better IC than the TCN (0.193 vs 0.170) and lost money
+while the TCN made some. Between an IC and a PnL sits everything that actually
+decides the outcome: which trades the threshold admits, holding period, and fees.
+Do not rank models by IC alone.
+
+**Model architecture is not the bottleneck.** Three quite different models
+produce ICs inside 0.17–0.20 and PnLs of +3.5%, −0.4% and −0.9%. The differences
+between them are inside the noise; the differences between *all of them and the
+market* (+68%) are not. If the features and target carry only a thin edge, no
+architecture recovers more.
+
+### Honest conclusion
+
+At a 1-hour timeframe, with OHLCV-derived features and a 3-day horizon, the
+predictable component is real but too small to trade profitably after costs over
+this five-month window. That is a property of the data and the horizon, not of
+the implementation.
+
+Shortcuts that were **not** taken, and why:
+
+- Tuning `entry_rank`, stoploss or ROI against these five months. With ~30
+  independent observations that fits noise, not structure.
+- Re-running until a favourable month appears. June 2025 flatters every model
+  here; selecting it would be the same mistake the original target made.
+- Dropping the shorts. Shorts lose in all three models, but removing them after
+  seeing the result is in-sample selection on a rising market.

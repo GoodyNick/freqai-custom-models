@@ -31,6 +31,9 @@ PRED_DIR = Path("user_data/models")
 DATA_DIR = Path("user_data/data/binance/futures")
 PAIR_BY_TOKEN = {"btc": "BTC/USDT:USDT", "eth": "ETH/USDT:USDT"}
 
+# Must match FreqAIStrategy.set_freqai_targets.
+HORIZON = 72
+
 
 def load_candles(pair: str) -> pd.DataFrame:
     base = pair.split("/")[0]
@@ -42,7 +45,7 @@ def load_candles(pair: str) -> pd.DataFrame:
 
 def build_target(df: pd.DataFrame) -> pd.Series:
     """Mirror FreqAIStrategy.set_freqai_targets exactly."""
-    horizon = 24
+    horizon = HORIZON
     atr = ta.ATR(df, timeperiod=72).bfill().fillna(1e-9)
     close = df["close"].astype(float).replace(0, np.nan).bfill()
     forward_return = close.shift(-horizon) - close
@@ -64,11 +67,11 @@ def main() -> int:
             continue
         candles = load_candles(pair)
         candles["target"] = build_target(candles)
-        candles["fwd24"] = candles["close"].shift(-24) / candles["close"] - 1.0
+        candles["fwd_h"] = candles["close"].shift(-HORIZON) / candles["close"] - 1.0
 
         preds = pd.read_feather(path)
         preds["date"] = pd.to_datetime(preds["date"], utc=True)
-        merged = preds.merge(candles[["date", "target", "fwd24"]], on="date", how="left")
+        merged = preds.merge(candles[["date", "target", "fwd_h"]], on="date", how="left")
         merged["pair"] = pair
         merged["window"] = path.name
         frames.append(merged)
@@ -84,11 +87,11 @@ def main() -> int:
         return 0
 
     ic_target = spearmanr(df["&-s_target"], df["target"]).statistic
-    ic_fwd = spearmanr(df["&-s_target"], df["fwd24"]).statistic
+    ic_fwd = spearmanr(df["&-s_target"], df["fwd_h"]).statistic
     hit = (np.sign(df["&-s_target"]) == np.sign(df["target"])).mean()
 
     print(f"IC vs target        {ic_target:+.4f}")
-    print(f"IC vs 24-candle fwd {ic_fwd:+.4f}")
+    print(f"IC vs {HORIZON}-candle fwd {ic_fwd:+.4f}")
     print(f"directional hit     {hit:.1%}")
 
     if {"&-s_down", "&-s_up"} <= set(df.columns):

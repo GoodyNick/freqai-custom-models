@@ -113,7 +113,9 @@
       "num_levels": 5,
       "kernel_size": 3,
       "dropout_percent": 0.1,
-      "random_seed": 42
+      "random_seed": 42,
+      "hybrid_linear": false,
+      "blend_weight": 0.5
     }
   }
 }
