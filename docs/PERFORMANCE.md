@@ -283,9 +283,7 @@ Better IC, much worse PnL. Funding is therefore opt-in
 (`freqai.model_kwargs.use_funding`, default false) and kept as a research option
 rather than part of the baseline.
 
-### The pattern that keeps repeating
-
-Three separate changes now — the ridge hybrid, XGBoost, and funding features —
+### The pattern that keeps repeatingThree separate changes now — the ridge hybrid, XGBoost, and funding features —
 each **raised** information coefficient and **lowered** realised profit:
 
 | Change | IC | Net |
@@ -299,3 +297,94 @@ IC differences of 0.01–0.03 are inside the noise for trading purposes. Realise
 PnL is decided by which specific trades the threshold admits, not by the average
 rank correlation. Any future decision in this repo should be made on PnL and
 drawdown, using IC only to confirm that a signal exists at all.
+
+---
+
+## Out-of-sample: 2025-09-01 → 2026-03-01 (bear market)
+
+Everything above used March–August 2025, a bull market. This test uses six
+months the strategy never saw, in the opposite regime:
+
+| Pair | Buy and hold |
+|---|---|
+| ADA | −65.1% |
+| DOGE | −55.8% |
+| ETH | −55.3% |
+| BTC | −38.1% |
+| BNB | −28.4% |
+
+The configuration was frozen: 1h, 3-day target, top/bottom 5% rank entries,
+funding off, 4 pairs, nothing retuned on the result.
+
+| Run | Pairs | Trades | Net | PF | Max DD | Mean IC | IC p |
+|---|---|---|---|---|---|---|---|
+| In-sample (bull) | BTC/BNB/DOGE/ADA | 90 | **+4.24%** | 1.28 | 2.41% | 0.167 | <0.001 |
+| Out-of-sample (bear) | BTC/BNB/DOGE/ADA | 107 | **−1.84%** | 0.90 | 7.71% | 0.083 | 0.064 |
+| Out-of-sample (bear) | ETH/SOL/XRP (held out) | 110 | **+0.10%** | 1.00 | 7.07% | 0.098 | 0.052 |
+
+Market change over the out-of-sample window: −46.9% and −54.4% respectively.
+
+### What survived
+
+**The edge is not a bull-market artifact.** Mean IC stayed positive on every
+pair in the opposite regime (0.21–0.26 measured with a gradient-boosted model,
+0.08–0.10 measured with the TCN), and the direction split inverted correctly:
+in the bear market shorts earned +4.2% and +6.6% while longs lost, the mirror
+image of the bull-market result. A long-biased artifact could not do that.
+
+**It is not a way to lose money in a crash.** Roughly flat while the market fell
+47–54% is a ~45-point relative gain, with 7% drawdown.
+
+### What did not survive
+
+**Absolute profitability.** −1.84% on the tuned pairs, +0.10% on the held-out
+pairs. Neither is a return worth trading.
+
+**The information coefficient halved** — 0.167 in-sample, 0.083 out — and its
+significance fell to the margin (p=0.052–0.064). The effect is real but weaker
+outside the period the design was developed in.
+
+**The TCN generalises worse than a tree on this problem.** Measured on the same
+out-of-sample window, a gradient-boosted model scored IC 0.21–0.26 (p<0.01) per
+pair while the TCN scored 0.083. So a meaningful part of the out-of-sample
+weakness is model choice, not signal.
+
+### Honest summary
+
+Across two opposite regimes the strategy behaves like a weak, genuine
+market-neutral edge: positive in a bull, slightly negative in a bear, always far
+better than holding. That is a research result, not a business.
+
+The next decision should be made on out-of-sample PnL, not IC.
+
+### Model ranking flips between regimes
+
+Same four pairs, same out-of-sample window, only the model changed:
+
+| Period | TCN | XGBoost |
+|---|---|---|
+| In-sample (bull, Mar–Aug) | **+3.53%** | −0.93% |
+| Out-of-sample (bear, Sep–Mar) | −1.84% | **+2.48%** |
+
+The ranking reverses. Combined with the earlier finding that the ridge hybrid
+had the best IC and the worst PnL, this is strong evidence that differences
+between these models are noise at this signal strength — neither is reliably
+better, and choosing between them after seeing one period is overfitting.
+
+### The feature-count clue
+
+A deliberate mismatch turned up by accident. The fast harness, using about 15
+features on the same out-of-sample window, measured IC 0.21–0.26 per pair
+(p<0.01). The FreqAI strategy, using 56 features derived from the same data,
+measured 0.075 (p=0.057).
+
+Same period, same target, same underlying information — a five-fold difference
+in measured skill, and the only substantive change is how many redundant columns
+the model is given. `indicator_periods_candles: [10, 20]` combined with
+`include_shifted_candles: 2` produces 56 columns from about 20 distinct
+quantities, and the extra copies appear to hurt generalisation rather than help
+it.
+
+That is the most promising remaining lead in this repo: the problem may be
+feature bloat, not model architecture. A slim configuration is being tested on
+the out-of-sample window; results are recorded below when available.

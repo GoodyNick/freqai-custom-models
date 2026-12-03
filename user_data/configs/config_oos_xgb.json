@@ -1,0 +1,125 @@
+{
+  "$schema": "https://schema.freqtrade.io/schema.json",
+  "bot_name": "lstm-demo",
+  "initial_state": "running",
+  "dry_run": true,
+  "dry_run_wallet": 1000,
+  "max_open_trades": 4,
+  "stake_currency": "USDT",
+  "stake_amount": 100,
+  "tradable_balance_ratio": 0.99,
+  "fiat_display_currency": "USD",
+  "trading_mode": "futures",
+  "margin_mode": "isolated",
+  "timeframe": "1h",
+  "strategy": "FreqAIStrategy",
+  "cancel_open_orders_on_exit": false,
+  "unfilledtimeout": {
+    "entry": 10,
+    "exit": 10,
+    "exit_timeout_count": 0,
+    "unit": "minutes"
+  },
+  "entry_pricing": {
+    "price_side": "same",
+    "use_order_book": true,
+    "order_book_top": 1,
+    "price_last_balance": 0.0,
+    "check_depth_of_market": {
+      "enabled": false,
+      "bids_to_ask_delta": 1
+    }
+  },
+  "exit_pricing": {
+    "price_side": "same",
+    "use_order_book": true,
+    "order_book_top": 1
+  },
+  "order_types": {
+    "entry": "limit",
+    "exit": "limit",
+    "emergency_exit": "market",
+    "force_entry": "market",
+    "force_exit": "market",
+    "stoploss": "market",
+    "stoploss_on_exchange": false
+  },
+  "exchange": {
+    "name": "binance",
+    "key": "",
+    "secret": "",
+    "ccxt_config": {
+      "enableRateLimit": true
+    },
+    "ccxt_async_config": {
+      "enableRateLimit": true,
+      "rateLimit": 200
+    },
+    "pair_whitelist": [
+      "BTC/USDT:USDT",
+      "BNB/USDT:USDT",
+      "DOGE/USDT:USDT",
+      "ADA/USDT:USDT"
+    ],
+    "pair_blacklist": []
+  },
+  "pairlists": [
+    {
+      "method": "StaticPairList"
+    }
+  ],
+  "freqai": {
+    "enabled": true,
+    "identifier": "oos-xgb",
+    "purge_old_models": 2,
+    "save_backtest_models": true,
+    "train_period_days": 60,
+    "backtest_period_days": 10,
+    "live_retrain_hours": 24,
+    "expiration_hours": 12,
+    "fit_live_predictions_candles": 100,
+    "continual_learning": false,
+    "feature_parameters": {
+      "include_timeframes": [
+        "1h"
+      ],
+      "include_corr_pairlist": [],
+      "label_period_candles": 24,
+      "include_shifted_candles": 2,
+      "DI_threshold": 0.9,
+      "weight_factor": 0.9,
+      "principal_component_analysis": false,
+      "use_SVM_to_remove_outliers": true,
+      "indicator_periods_candles": [
+        10,
+        20
+      ]
+    },
+    "data_split_parameters": {
+      "test_size": 0.2,
+      "shuffle": false
+    },
+    "model_training_parameters": {
+      "learning_rate": 0.0005,
+      "weight_decay": 5e-05,
+      "n_epochs": 12,
+      "loss_function": "smooth_l1",
+      "trainer_kwargs": {
+        "batch_size": 64
+      }
+    },
+    "model_kwargs": {
+      "quantile_head": true,
+      "window_size": 64,
+      "num_channels": 32,
+      "num_levels": 5,
+      "kernel_size": 3,
+      "dropout_percent": 0.1,
+      "random_seed": 42,
+      "hybrid_linear": false,
+      "blend_weight": 0.5,
+      "entry_rank": 0.95,
+      "use_funding": false
+    }
+  }
+}
