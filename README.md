@@ -173,7 +173,10 @@ will help, and it takes seconds instead of the ~40 minutes a full walk-forward
 costs.
 
 Current results, including a fixed target bug that made the label 93% past
-information, are recorded in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+information, are recorded in [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — including
+out-of-sample results in a bear market that the design never saw. Short version:
+the signal is real, it survives a regime reversal, and it is still too weak to
+trade profitably at 1h after fees.
 
 ## Research harness
 

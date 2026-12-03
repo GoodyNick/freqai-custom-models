@@ -388,3 +388,55 @@ it.
 That is the most promising remaining lead in this repo: the problem may be
 feature bloat, not model architecture. A slim configuration is being tested on
 the out-of-sample window; results are recorded below when available.
+
+**It was not feature bloat.** Same out-of-sample window, same model, features cut
+from 56 to 23 (`indicator_periods_candles: [10]`, `include_shifted_candles: 0`):
+
+| Features | Trades | Net | PF | Mean IC | IC p |
+|---|---|---|---|---|---|
+| 56 | 107 | −1.84% | 0.90 | 0.083 | 0.064 |
+| 23 | 107 | **−6.10%** | 0.72 | 0.091 | 0.030 |
+
+The information coefficient barely moved (0.083 → 0.091) and the traded result
+got much worse. So the harness-versus-strategy gap is **not** explained by
+redundant columns; something else in the difference between the two pipelines is
+responsible, and it remains unresolved. Recording it as an open question is more
+honest than pretending the lead paid off.
+
+---
+
+## Overall verdict
+
+Across two opposite regimes, three models and four feature configurations, the
+consistent picture is:
+
+**There is a real signal.** Information coefficient is positive in both regimes
+and on every pair tested, including pairs never used to design anything. It is
+not a bull-market artifact — the direction split inverts correctly when the
+market turns.
+
+**It is too weak to trade at 1h.** Gross edge per trade is about 0.12%; the
+round-trip fee is about 0.10%. Across a five-month sample the strategy returns
+roughly nothing in absolute terms, while beating a falling market by ~45 points.
+That is a good research result and a bad product.
+
+**Model and feature choices do not rescue it.** TCN, XGBoost, a ridge hybrid and
+a 23-feature variant all land within a few points of each other, and their
+ranking flips between periods. Time spent choosing among them is time spent
+fitting noise.
+
+What would actually change the outcome, in order of leverage:
+
+1. **Cost per trade.** Maker-only entries and exits, or a fee tier, move the
+   round trip from 0.10% toward 0.04%. At this edge size that is worth more than
+   any model improvement measured here.
+2. **Fewer, larger, higher-conviction trades.** Tightening rank entries from 0.80
+   to 0.95 already raised net from +0.32% to +4.24% by concentrating on the tails.
+   Extending the holding period has the same effect on fee drag and has not been
+   tested yet.
+3. **A different edge.** Direction over three days from OHLCV is close to the
+   limit of what this data contains. Volatility, carry and relative value remain
+   untested here and are more likely to pay than further work on this signal.
+
+None of the numbers above justify live trading. They justify a baseline that is
+honest about being one.
