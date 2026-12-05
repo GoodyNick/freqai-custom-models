@@ -1,3 +1,8 @@
+> **Project status — read `docs/STATUS.md` first.**
+> The strategy in this repo was audited and **failed** its out-of-sample gate
+> (`docs/AUDIT.md`). This is currently a research and validation toolkit, not a
+> deployable system. Nothing here should be traded live.
+
 # FreqAI Custom Models
 
 A small collection of self-contained [FreqAI](https://www.freqtrade.io/en/stable/freqai/)
@@ -177,6 +182,22 @@ information, are recorded in [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — incl
 out-of-sample results in a bear market that the design never saw. Short version:
 the signal is real, it survives a regime reversal, and it is still too weak to
 trade profitably at 1h after fees.
+
+## Paper trading
+
+```bash
+python scripts/preflight.py user_data/configs/config_paper.json   # must pass
+bash scripts/run_paper.sh                                        # dry-run, no keys needed
+python scripts/health.py                                         # is it alive and sane?
+```
+
+`docs/LIVE.md` is the runbook: what to expect in the first 72 hours (including
+~2.5 days of intentional silence while the rank warm-up completes), how to read
+the logs, and the checklist that must be satisfied before any real money is used.
+
+The paper config replicates the validated configuration exactly — same pairs,
+target, threshold and fee — so that any divergence between paper and backtest is
+attributable to execution rather than to new rules.
 
 ## Research harness
 
