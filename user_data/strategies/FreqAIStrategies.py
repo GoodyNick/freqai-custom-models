@@ -116,9 +116,10 @@ class FreqAIStrategy(IStrategy):
         """Features computed once per timeframe."""
         df = dataframe.copy()
         df["%-pct_change"] = df["close"].pct_change()
-        df["%-raw_volume"] = df["volume"]
-        df["%-raw_price"] = df["close"]
-        df["%-obv"] = ta.OBV(df)
+        # Stationary transforms only. Raw price/volume/OBV levels are
+        # nonstationary regime proxies and hurt generalisation; the harness
+        # uses obv_slope (pct change), so the strategy does too.
+        df["%-obv_slope"] = pd.Series(ta.OBV(df), index=df.index).pct_change(24)
         return df
 
     def feature_engineering_standard(
@@ -129,7 +130,7 @@ class FreqAIStrategy(IStrategy):
 
         if "atr" not in df:
             df["atr"] = ta.ATR(df, timeperiod=14)
-        df["atr"] = df["atr"].bfill().fillna(1e-9)
+        df["atr"] = df["atr"].ffill().fillna(1e-9)  # causal fill only
         df["%-atr_pct"] = (df["atr"] / df["close"].replace(0, np.nan)) * 100.0
 
         dates = pd.to_datetime(df["date"])
@@ -141,7 +142,7 @@ class FreqAIStrategy(IStrategy):
 
         # Multi-day structure. The research harness found these carry the only
         # signal that survived walk-forward testing at a 3-day horizon:
-        # mean IC +0.274 on BTC, t=3.43, 14/16 windows positive.
+        # purged mean IC +0.157 on BTC (39 windows, 27/39 positive).
         df["%-ret72"] = df["close"].pct_change(72)
         df["%-ret168"] = df["close"].pct_change(168)
         df["%-rv168"] = df["close"].pct_change().rolling(168).std(ddof=0)
@@ -162,8 +163,10 @@ class FreqAIStrategy(IStrategy):
                 df["%-funding_ma24"] = series.rolling(24).mean()
                 df["%-funding_positive_share"] = (series > 0).rolling(72).mean()
 
-        # structural break detector (not expanded across periods)
-        df["%-cusum_close"] = (df["close"] - df["close"].mean()).cumsum()
+        # NOTE: a former %-cusum_close feature used the full-dataframe mean
+        # (future information, train/serve skew) and was removed; see
+        # docs/PERFORMANCE.md measurement-fix entry. No causal replacement
+        # is included: there was no evidence it carried signal.
 
         if self.use_hurst:
             max_lag = 20
@@ -212,8 +215,8 @@ class FreqAIStrategy(IStrategy):
         df = dataframe
         horizon = 72
 
-        atr = ta.ATR(df, timeperiod=72).bfill().fillna(1e-9)
-        close = df["close"].astype(float).replace(0, np.nan).bfill()
+        atr = ta.ATR(df, timeperiod=72)  # no bfill: never fill from the future
+        close = df["close"].astype(float).replace(0, np.nan)
 
         forward_return = close.shift(-horizon) - close
         # Expected move over `horizon` candles scales with the square root of it.
@@ -287,7 +290,7 @@ class FreqAIStrategy(IStrategy):
     def populate_indicators(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
         df = dataframe
 
-        df["atr"] = ta.ATR(df, timeperiod=self.atr_window.value).ffill().bfill().fillna(1e-9)
+        df["atr"] = ta.ATR(df, timeperiod=self.atr_window.value).ffill().fillna(1e-9)
         df["vol_rank"] = df["volume"].rolling(self.vol_window.value).rank(pct=True).fillna(0.0)
 
         trend = df["close"].pct_change(self.trend_window.value)
@@ -312,8 +315,8 @@ class FreqAIStrategy(IStrategy):
             mean = df[prediction].rolling(200, min_periods=20).mean()
             std = df[prediction].rolling(200, min_periods=20).std(ddof=0)
 
-        mean = mean.bfill().fillna(0.0)
-        std = std.bfill().fillna(0.0)
+        mean = mean.fillna(0.0)  # no bfill: early rows get neutral stats
+        std = std.fillna(0.0)
 
         df["long_threshold"] = mean + std
         df["short_threshold"] = mean - std
@@ -338,7 +341,6 @@ class FreqAIStrategy(IStrategy):
                 df["prediction_width"]
                 .rolling(200, min_periods=20)
                 .median()
-                .bfill()
                 .fillna(0.0)
             )
         else:
