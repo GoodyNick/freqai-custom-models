@@ -190,7 +190,10 @@ class TCNNetwork(nn.Module):
 
     @property
     def receptive_field(self) -> int:
-        return 1 + (self.kernel_size - 1) * (2**self.num_levels - 1)
+        # Two convolutions per block, dilations 1, 2, 4, ...:
+        # 1 + 2*(k-1)*(2^L - 1). At k=3, L=5 this is 125, not 63;
+        # window_size below that truncates the field.
+        return 1 + 2 * (self.kernel_size - 1) * (2**self.num_levels - 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """x: (B, T, F) -> (B, 3) ordered as [q_low, q_med, q_high]."""

@@ -10,7 +10,9 @@ Covers the invariants that are easy to break when editing a model:
    aligned with the strategy dataframe.
 2. The network returns the expected number of outputs per row.
 3. Quantile models emit ordered quantiles for arbitrary inputs.
-4. A trainer survives a save/load round trip when imported the way FreqAI
+4. The TCN conv stack is causal: perturbing future timesteps must not change
+   earlier hidden states (a symmetric-padding TCN fails this).
+5. A trainer survives a save/load round trip when imported the way FreqAI
    imports it (by file path, without registering in sys.modules).
 """
 
@@ -84,7 +86,7 @@ def check_tcn(mod, name: str) -> None:
     print(f"ok  {name}: quantiles are ordered for arbitrary inputs")
     print(f"ok  {name}: receptive field = {net.receptive_field} candles")
 
-    # Causal padding: changing the last candle must not alter earlier outputs.
+    # Output depends on the latest candle.
     x = torch.randn(1, 64, 7)
     with torch.no_grad():
         a = net(x)
@@ -93,6 +95,33 @@ def check_tcn(mod, name: str) -> None:
         b = net(x2)
     assert not torch.allclose(a, b), "model ignored the most recent candle"
     print(f"ok  {name}: output depends on the latest candle")
+
+    # Causality proper: perturbing future timesteps must not change earlier
+    # hidden states. The head only reads the last timestep, so probe the conv
+    # stack directly. Symmetric padding leaks future into past and fails here.
+    def hidden(seq: torch.Tensor) -> torch.Tensor:
+        h = net.input_proj(seq.transpose(1, 2))
+        for block in net.blocks:
+            h = block(h)
+        return h
+
+    seq = torch.randn(2, 64, 7)
+    cut = 40
+    seq2 = seq.clone()
+    seq2[:, cut:, :] += 5.0
+    with torch.no_grad():
+        h1, h2 = hidden(seq), hidden(seq2)
+    assert torch.allclose(h1[:, :, :cut], h2[:, :, :cut], atol=1e-6), (
+        "future timesteps changed earlier hidden states: padding is not causal"
+    )
+    assert not torch.allclose(h1[:, :, cut:], h2[:, :, cut:]), (
+        "perturbation had no effect at all; causality check is vacuous"
+    )
+    print(f"ok  {name}: conv stack is causal (future cannot change past)")
+
+    # Two convs per block: RF = 1 + 2*(k-1)*(2^L - 1) = 61 at k=3, L=4.
+    assert net.receptive_field == 61, net.receptive_field
+    print(f"ok  {name}: receptive field accounts for both convs per block")
 
     trainer = mod.TCNTrainer(
         model=net,
