@@ -8,7 +8,7 @@ Reconstructs the strategy's target from candles, joins it to the saved
 backtesting predictions, and reports:
 
 - Spearman information coefficient (IC) between prediction and realised target
-- IC against a plain 24-candle forward return
+- IC against a plain 72-candle forward return
 - directional hit rate
 - quantile calibration: P(y < q10) and P(y > q90) should both be ~10%
 
@@ -54,8 +54,8 @@ def load_candles(pair: str) -> pd.DataFrame:
 def build_target(df: pd.DataFrame) -> pd.Series:
     """Mirror FreqAIStrategy.set_freqai_targets exactly."""
     horizon = HORIZON
-    atr = ta.ATR(df, timeperiod=72).bfill().fillna(1e-9)
-    close = df["close"].astype(float).replace(0, np.nan).bfill()
+    atr = ta.ATR(df, timeperiod=72)  # no bfill: never fill from the future
+    close = df["close"].astype(float).replace(0, np.nan)
     forward_return = close.shift(-horizon) - close
     scale = (atr * np.sqrt(horizon)).replace(0, np.nan)
     return np.tanh(forward_return / (scale + 1e-9))
