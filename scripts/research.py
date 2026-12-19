@@ -108,8 +108,10 @@ def own_features(df: pd.DataFrame) -> pd.DataFrame:
     """
     Base indicators plus multi-day structure, from OHLCV only.
 
-    This is the set that produced the repo's headline finding: BTC at a 72-candle
-    horizon, mean IC +0.274, t=3.43, 14/16 windows positive.
+    This is the set behind the repo's headline finding. Purged walk-forward
+    (72-candle purge = label horizon): BTC at h=72 measures mean IC +0.157
+    over 39 windows, 27/39 positive, block-bootstrap p=0.005. Earlier
+    unpurged figures (+0.238/+0.274) were inflated by label overlap.
     """
     out = base_features(df)
     close = df["close"]
@@ -124,7 +126,8 @@ def own_features(df: pd.DataFrame) -> pd.DataFrame:
 
 def targets(df: pd.DataFrame, horizon: int) -> pd.DataFrame:
     close = df["close"]
-    atr = ta.ATR(df, timeperiod=72).bfill().fillna(1e-9)
+    # No bfill: early NaNs stay NaN and are dropped, never filled from the future.
+    atr = ta.ATR(df, timeperiod=72)
     scale = (atr * np.sqrt(horizon)).replace(0, np.nan)
 
     fwd = close.shift(-horizon) / close - 1.0
@@ -134,8 +137,36 @@ def targets(df: pd.DataFrame, horizon: int) -> pd.DataFrame:
     return out
 
 
+def purged_train_slice(start: int, horizon: int) -> slice:
+    """Train slice ending `horizon` rows before the test window starts.
+
+    Labels at row t look `horizon` candles ahead, so the last `horizon`
+    training rows would otherwise be labelled with prices inside the test
+    window (label-overlap leakage; worth ~26% of mean IC in Phase 0 audit).
+    """
+    return slice(start, start + TRAIN - horizon)
+
+
+def block_bootstrap_p(ics: np.ndarray, block: int = 6, reps: int = 2000,
+                      seed: int = 42) -> float:
+    """Two-sided p for mean IC via circular block bootstrap.
+
+    Adjacent windows share most of their training data, so window ICs are
+    autocorrelated and a naive t-test overstates significance. Blocks of
+    TRAIN//TEST = 6 windows preserve that dependence.
+    """
+    rng = np.random.default_rng(seed)
+    n = len(ics)
+    centred = ics - ics.mean()
+    starts = rng.integers(0, n, size=(reps, int(np.ceil(n / block))))
+    idx = (starts[:, :, None] + np.arange(block)) % n
+    means = centred[idx].reshape(reps, -1)[:, :n].mean(axis=1)
+    return float((np.abs(means) >= abs(ics.mean())).mean())
+
+
 def walk_forward(pair: str, frames: dict, te: pd.DataFrame, fwd: pd.Series,
-                 feature_cols: list[str], label: str, results: list) -> None:
+                 feature_cols: list[str], label: str, results: list,
+                 horizon: int = 72) -> None:
     from xgboost import XGBRegressor
 
     X = te[feature_cols]
@@ -144,7 +175,7 @@ def walk_forward(pair: str, frames: dict, te: pd.DataFrame, fwd: pd.Series,
     ics, hits = [], []
     n = len(te)
     for start in range(0, n - TRAIN - TEST, TEST):
-        tr = slice(start, start + TRAIN)
+        tr = purged_train_slice(start, horizon)
         va = slice(start + TRAIN, start + TRAIN + TEST)
 
         Xtr, ytr = X.iloc[tr], y.iloc[tr]
@@ -178,7 +209,9 @@ def walk_forward(pair: str, frames: dict, te: pd.DataFrame, fwd: pd.Series,
         "mean_ic": ics.mean(),
         "sd": ics.std(ddof=1),
         "t": t,
-        "p": 2 * (1 - stats.t.cdf(abs(t), n_w - 1)),
+        # Block-bootstrap p; naive t p-values treat overlapping windows as
+        # independent and are optimistic (see block_bootstrap_p).
+        "p": block_bootstrap_p(ics),
         "pos_share": (ics > 0).mean(),
         "hit": np.mean(hits),
     })
@@ -202,7 +235,7 @@ def main() -> None:
             for name, feats in feature_sets:
                 cols = [c for c in feats.columns if feats[c].notna().sum() > 500]
                 walk_forward(pair, frames, feats, t["abs"], cols,
-                             f"abs_h{h}_{name}", results)
+                             f"abs_h{h}_{name}", results, horizon=h)
 
         # relative target: own forward return minus the cross-sectional mean
         for h in (24, 72, 168):
@@ -212,7 +245,7 @@ def main() -> None:
             for name, feats in feature_sets:
                 cols = [c for c in feats.columns if feats[c].notna().sum() > 500]
                 walk_forward(pair, frames, feats, rel, cols,
-                             f"rel_h{h}_{name}", results)
+                             f"rel_h{h}_{name}", results, horizon=h)
 
     df = pd.DataFrame(results).sort_values("mean_ic", ascending=False)
     pd.set_option("display.width", 200)

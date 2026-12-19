@@ -79,7 +79,7 @@ gap (dilation) between taps, and dilations double per layer: 1, 2, 4, 8, 16.
 Two properties follow:
 
 * **Receptive field grows exponentially.** With `k=3` and `L` layers the model
-  sees `1 + (k−1)(2^L − 1)` candles: 31 at `L=4`, 63 at `L=5`, 127 at `L=6`.
+  sees `1 + 2(k−1)(2^L − 1)` candles (two convs per block): 61 at `L=4`, 125 at `L=5`, 253 at `L=6`.
 * **Everything is parallel.** No step depends on the previous step's output, so
   the whole window trains in one shot.
 

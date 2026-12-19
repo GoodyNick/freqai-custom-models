@@ -32,7 +32,7 @@ requires the predicted interval to be tight.
 | | LSTM | TCN |
 |---|---|---|
 | Shape of the past | recurrent, sequential | dilated causal convolutions, parallel |
-| Receptive field | `window_size` candles (default 24) | `1 + (k−1)(2^L − 1)` candles (31 at L=4, 63 at L=5) |
+| Receptive field | `window_size` candles (default 24) | `1 + 2(k−1)(2^L − 1)` candles (61 at L=4, 125 at L=5; two convs per block) |
 | Output | one point estimate | 0.1 / 0.5 / 0.9 quantiles |
 | Training | sequential, less stable | parallel, residual + LayerNorm |
 | Target columns | `&-s_target` | `&-s_down`, `&-s_target`, `&-s_up` |
@@ -188,10 +188,13 @@ Tests a grid of feature sets, horizons and target types (absolute vs relative)
 with a FreqAI-like walk-forward, reporting per-window information coefficient in
 seconds rather than the ~40 minutes a full backtest costs.
 
-This is how the 3-day horizon and the multi-day feature set were found: BTC at
-h=72 with OHLCV-only features reaches mean IC 0.238 (t=3.20, p=0.006, 13/16
-windows positive). The conclusion — a real but weak signal, not enough to trade
-profitably after costs — is written up in `docs/PERFORMANCE.md`.
+This is how the 3-day horizon and the multi-day feature set were found. The
+originally reported BTC h=72 mean IC of 0.238 was inflated by label overlap:
+training labels reached 72h into the test window. With a 72-candle purge the
+same setup measures mean IC 0.157 over 39 windows (27/39 positive,
+block-bootstrap p=0.005; 7-pair mean 0.119). The conclusion — a real but weak
+signal, not enough to trade profitably after costs — is unchanged and is
+written up in `docs/PERFORMANCE.md`.
 
 ## Configuration
 
@@ -212,7 +215,7 @@ TCN-specific keys:
 | `model_kwargs.quantile_head` | `true` | emit three target columns instead of one |
 | `model_kwargs.window_size` | 64 | lookback candles |
 | `model_kwargs.num_channels` | 32 | channels in the first block (doubles per level, capped at 256) |
-| `model_kwargs.num_levels` | 5 | number of dilated blocks; receptive field `1+(k−1)(2^L−1)` |
+| `model_kwargs.num_levels` | 5 | number of dilated blocks; receptive field `1+2(k−1)(2^L−1)` (125 at defaults; `window_size=64` truncates the effective field to 64) |
 | `model_kwargs.kernel_size` | 3 | convolution width |
 | `model_kwargs.dropout_percent` | 0.1 | dropout inside each block |
 

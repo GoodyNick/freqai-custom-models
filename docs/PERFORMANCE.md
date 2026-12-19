@@ -440,3 +440,27 @@ What would actually change the outcome, in order of leverage:
 
 None of the numbers above justify live trading. They justify a baseline that is
 honest about being one.
+
+
+---
+
+## Measurement fix addendum (2026-12-18)
+
+An independent audit found label-overlap leakage in the research harness:
+training labels extended 72h into each test window, and FreqAI configs set
+`label_period_candles: 24` against the 72-candle target. Fixes: 72-candle
+purge in the harness walk-forward, `label_period_candles: 72` in all
+configs, removal of a non-causal CUSUM feature (full-dataframe mean) and
+raw price/volume/OBV level features, no `bfill` anywhere, block-bootstrap
+significance for window ICs, and a causality test that symmetric TCN
+padding would fail.
+
+Effect: 7-pair mean IC falls 0.161 → 0.119 purged (−26%); BTC 0.205 →
+0.157. The signal remains positive on all 7 pairs and in both eras
+(era means 0.121 / 0.122), so the verdict above stands with a smaller
+effect size. A predeclared horizon-matched trading test (12h decisions,
+72h holds, rank 0.95, taker fees + funding) then failed its gate in both
+eras (net expectancy −0.33% / −1.12% per trade; gross also negative):
+rank-extreme entries do not monetise the IC, and no cell in the bounded
+24-cell set was net-positive in the bear era. Dry-run is not justified
+on this signal as traded here.
