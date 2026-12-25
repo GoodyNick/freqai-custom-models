@@ -31,3 +31,8 @@ __pycache__/
 *.log
 prediction_metrics.csv
 freqtrade.log
+
+# Dry-run / trade databases
+*.sqlite
+*.sqlite3
+tradesv3*.sqlite

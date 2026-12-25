@@ -88,6 +88,30 @@ class FreqAIStrategy(IStrategy):
     }
 
     # ------------------------------------------------------------------
+    # live risk controls
+    # ------------------------------------------------------------------
+    @property
+    def protections(self):
+        """
+        Disabled by default. Measured on HorizonStrategy, this guard set cost
+        ~5 points in-sample and helped out-of-sample — noise, not protection.
+        See docs/STRATEGY.md. Enable with freqai.model_kwargs.use_protections.
+        """
+        model_kwargs = self.config.get("freqai", {}).get("model_kwargs", {})
+        if not model_kwargs.get("use_protections", False):
+            return []
+        return [
+            {"method": "CooldownPeriod", "stop_duration_candles": 1},
+            {
+                "method": "MaxDrawdown",
+                "lookback_period_candles": 336,
+                "trade_limit": 6,
+                "stop_duration_candles": 24,
+                "max_allowed_drawdown": 0.25,
+            },
+        ]
+
+    # ------------------------------------------------------------------
     # FreqAI feature engineering
     # ------------------------------------------------------------------
     def feature_engineering_expand_all(
@@ -305,7 +329,12 @@ class FreqAIStrategy(IStrategy):
             df[prediction] = 0.0
 
         df[prediction] = pd.to_numeric(df[prediction], errors="coerce").fillna(0.0)
-        df["do_predict"] = pd.to_numeric(df.get("do_predict", 0), errors="coerce").fillna(0).astype(int)
+        if "do_predict" in df.columns:
+            df["do_predict"] = pd.to_numeric(df["do_predict"], errors="coerce").fillna(0).astype(int)
+        else:
+            # Before the first model exists FreqAI omits the column entirely.
+            # Treat that as "not tradable" rather than letting it raise.
+            df["do_predict"] = 0
 
         # Use FreqAI's live statistics when available, otherwise derive our own.
         if "&-s_target_mean" in df.columns and "&-s_target_std" in df.columns:
@@ -325,9 +354,18 @@ class FreqAIStrategy(IStrategy):
         # The information coefficient measures ranking, not agreement of sign, so
         # a fixed threshold on the raw prediction throws most of the signal away.
         # Trade the extremes of the model's own recent prediction distribution.
-        df["pred_rank"] = (
-            df[prediction].rolling(200, min_periods=60).rank(pct=True).fillna(0.5)
-        )
+        ranked = df[prediction].rolling(200, min_periods=60).rank(pct=True)
+        df["pred_rank"] = ranked.fillna(0.5)
+        # Explicit warmup flag: 0.5 is deliberately outside both entry tails, but
+        # making it a column means the entry rule cannot accidentally fire before
+        # the rank window has filled (first cycles after a restart).
+        df["predictions_ready"] = ranked.notna().astype(int)
+        if ranked.notna().sum() == 0 and not getattr(self, "_warned_warmup", False):
+            logger.warning(
+                "No prediction history yet for %s; entries disabled until the rank "
+                "window fills.", metadata.get("pair", "?")
+            )
+            self._warned_warmup = True
 
         # Quantile models expose an interval. Use its width as a confidence
         # filter: skip entries while the model is unusually uncertain.
@@ -357,7 +395,7 @@ class FreqAIStrategy(IStrategy):
         # Rank-based entries: the model ranks outcomes better than it calls
         # direction, so only the extremes of its own distribution are traded.
         rank = self._entry_rank()
-        tradable = df["do_predict"] == 1
+        tradable = (df["do_predict"] == 1) & (df["predictions_ready"] == 1)
         long_signal = df["pred_rank"] > rank
         short_signal = df["pred_rank"] < (1.0 - rank)
 
