@@ -283,7 +283,9 @@ Better IC, much worse PnL. Funding is therefore opt-in
 (`freqai.model_kwargs.use_funding`, default false) and kept as a research option
 rather than part of the baseline.
 
-### The pattern that keeps repeatingThree separate changes now — the ridge hybrid, XGBoost, and funding features —
+### The pattern that keeps repeating
+
+Three separate changes now — the ridge hybrid, XGBoost, and funding features —
 each **raised** information coefficient and **lowered** realised profit:
 
 | Change | IC | Net |

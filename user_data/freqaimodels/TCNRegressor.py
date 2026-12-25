@@ -7,9 +7,9 @@ Self-contained: drop this file into `user_data/freqaimodels/` and select it with
 Why a TCN instead of another recurrent model
 --------------------------------------------
 Dilated *causal* convolutions grow the receptive field exponentially with depth
-(`1 + (k-1)(2^L - 1)`) while training in parallel, so a 5-level stack at kernel 3
-sees 63 candles at a fraction of an LSTM's parameter count and without its
-sequential-optimisation instability.
+(`1 + 2(k-1)(2^L - 1)`, two convs per block) while training in parallel, so a
+5-level stack at kernel 3 sees 125 candles at a fraction of an LSTM's parameter
+count and without its sequential-optimisation instability.
 
 Why quantiles instead of a point estimate
 -----------------------------------------
